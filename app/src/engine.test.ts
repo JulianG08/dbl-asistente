@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Banner, Box, Character, Equipment, GameEvent, MetaData } from './types'
+import type { Banner, Box, Character, Equipment, GameEvent, MetaData, MissionGroup } from './types'
 import {
   abilityBonus,
   buildTeamContext,
@@ -10,6 +10,10 @@ import {
   improveTeam,
   metaCoverage,
   parseEffects,
+  planToday,
+  resetAgenda,
+  bestEnergyStages,
+  shopPriorities,
   parseZAbilityText,
   planBanners,
   planEvents,
@@ -743,5 +747,109 @@ describe('condicionales con "del episodio" y etiquetas plurales', () => {
     expect(equipmentScore(equip, unit, 'core', 'attack', dos, lookup)).toBeGreaterThan(
       equipmentScore(equip, unit, 'core', 'attack', uno, lookup)
     )
+  })
+})
+
+describe('planificador diario y energía', () => {
+  const now = Date.now()
+  const nowSec = Math.floor(now / 1000)
+
+  const eventPlan = (hoursLeft: number, id = 1): import('./engine').EventPlan => {
+    const end = nowSec + Math.floor(hoursLeft * 3600)
+    return {
+      event: {
+        id,
+        name: `Evento ${id}`,
+        img: '',
+        begin: nowSec - 1000,
+        end,
+        perm: 0,
+        status: 'active',
+        detail: {
+          title: '',
+          info: '',
+          stages: [
+            {
+              n: 1,
+              name: 'Etapa buena',
+              meta: { stamina: 2 },
+              enemies: [],
+              drops: [
+                { name: 'Chrono Crystal', count: '' },
+                { name: 'Z Power', count: '' }
+              ],
+              challenges: []
+            },
+            {
+              n: 2,
+              name: 'Etapa mala',
+              meta: { stamina: 5 },
+              enemies: [],
+              drops: [{ name: 'Zeni', count: '' }],
+              challenges: []
+            }
+          ]
+        }
+      },
+      priority: 50,
+      urgency: 'alta',
+      hoursLeft,
+      startsIn: null,
+      stageCount: 2,
+      enemyElements: [],
+      suggested: [],
+      suggestions: [],
+      rewards: ['Chrono Crystal']
+    }
+  }
+
+  it('planToday ordena por urgencia', () => {
+    const items = planToday(
+      [eventPlan(72, 2), eventPlan(3, 1)],
+      [
+        {
+          id: 10,
+          name: 'Misión urgente',
+          img: '',
+          begin: nowSec - 100,
+          end: nowSec + 3600,
+          perm: 0,
+          count: 5,
+          status: 'active',
+          facts: { Missions: '5' }
+        } as MissionGroup
+      ],
+      [],
+      { generatedAt: '', gameDataVersion: '', seasons: [{ id: 1, name: 'Temporada', begin: nowSec - 100, end: nowSec + 86400, rp: 1, rewards: true, status: 'active' }], triArena: [] }
+    )
+    expect(items[0].kind).toBe('mission')
+    expect(items[0].urgency).toBe('alta')
+    expect(items.some((item) => item.kind === 'pvp')).toBe(true)
+  })
+
+  it('resetAgenda separa hoy y semana', () => {
+    const resets = resetAgenda(
+      [eventPlan(3, 1), eventPlan(72, 2)],
+      [],
+      []
+    )
+    expect(resets.today).toHaveLength(1)
+    expect(resets.week).toHaveLength(1)
+  })
+
+  it('bestEnergyStages ordena por valor/energía', () => {
+    const stages = bestEnergyStages([eventPlan(5)])
+    expect(stages[0].stageName).toBe('1. Etapa buena')
+    expect(stages[0].perEnergy).toBeGreaterThan(1)
+  })
+
+  it('shopPriorities ordena Z Power por delante de almas', () => {
+    const plans = shopPriorities([
+      { id: 'a', name: 'Soul Exchange', kind: 'exchange', currency: [], items: 3, begin: 0, end: 0, status: 'active' },
+      { id: 'b', name: 'Z Power Exchange', kind: 'exchange', currency: [], items: 3, begin: 0, end: 0, status: 'active' },
+      { id: 'c', name: 'Equipment Exchange', kind: 'exchange', currency: [], items: 3, begin: 0, end: 0, status: 'active' }
+    ])
+    expect(plans[0].shop.name).toBe('Z Power Exchange')
+    expect(plans[0].priority).toBe('alta')
   })
 })

@@ -1,6 +1,6 @@
 import type { EventPlan } from '../engine'
 import type { MetaData } from '../types'
-import { ELEMENT_LABEL, eventCountdown } from '../engine'
+import { bestStageForEvent, ELEMENT_LABEL, eventCountdown } from '../engine'
 import { UrgencyBadge } from './Home'
 import { ElementDot, Section, UnitLine } from './ui'
 
@@ -45,6 +45,17 @@ export function EventsView({ plans, meta }: { plans: EventPlan[]; meta?: MetaDat
                     {ELEMENT_LABEL[e.element]} ×{e.count}
                   </span>
                 ))}
+                {(() => {
+                  const best = bestStageForEvent(plan)
+                  return best ? (
+                    <span
+                      class="chip chip-gold"
+                      title={`${best.stageName} · ${best.stamina} energía · valor ${best.value}`}
+                    >
+                      ⚡ {best.perEnergy.toFixed(1)}/energía · {best.stageName.slice(0, 28)}
+                    </span>
+                  ) : null
+                })()}
                 {plan.rewards.map((r) => (
                   <span class="chip chip-muted" key={r}>
                     {r}

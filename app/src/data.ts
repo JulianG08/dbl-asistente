@@ -1,4 +1,15 @@
-import type { AppData, CharactersData, EventsData, BannersData, EquipmentData, MetaData, MissionsData } from './types'
+import type {
+  AppData,
+  CharactersData,
+  EventsData,
+  BannersData,
+  EquipmentData,
+  MetaData,
+  MissionsData,
+  PvpData,
+  TopData,
+  ShopsData
+} from './types'
 
 const base = import.meta.env.BASE_URL
 
@@ -22,16 +33,23 @@ const EMPTY_MISSIONS: MissionsData = {
   missions: []
 }
 
+const EMPTY_PVP: PvpData = { generatedAt: '', gameDataVersion: '', seasons: [], triArena: [] }
+const EMPTY_TOP: TopData = { generatedAt: '', gameDataVersion: '', seasons: [] }
+const EMPTY_SHOPS: ShopsData = { generatedAt: '', gameDataVersion: '', shops: [] }
+
 export async function loadData(): Promise<AppData> {
-  const [characters, events, banners, equipment, meta, missions] = await Promise.all([
+  const [characters, events, banners, equipment, meta, missions, pvp, top, shops] = await Promise.all([
     getJson<CharactersData>('characters.json'),
     getJson<EventsData>('events.json'),
     getJson<BannersData>('banners.json'),
     getJson<EquipmentData>('equipment.json'),
     getJson<MetaData>('meta.json').catch(() => EMPTY_META),
-    getJson<MissionsData>('missions.json').catch(() => EMPTY_MISSIONS)
+    getJson<MissionsData>('missions.json').catch(() => EMPTY_MISSIONS),
+    getJson<PvpData>('pvp.json').catch(() => EMPTY_PVP),
+    getJson<TopData>('top.json').catch(() => EMPTY_TOP),
+    getJson<ShopsData>('shops.json').catch(() => EMPTY_SHOPS)
   ])
-  return { characters, events, banners, equipment, meta, missions }
+  return { characters, events, banners, equipment, meta, missions, pvp, top, shops }
 }
 
 export function formatDate(ts: number): string {

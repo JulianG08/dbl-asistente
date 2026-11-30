@@ -871,6 +871,123 @@ def scrape_missions(client: Client) -> dict[str, Any]:
     }
 
 
+def span_status(begin: int, end: int, now: int, perm: int = 0) -> str:
+    if perm:
+        return "permanent"
+    if begin and now < begin:
+        return "upcoming"
+    if end and now >= end:
+        return "ended"
+    return "active"
+
+
+def scrape_pvp(client: Client) -> dict[str, Any]:
+    log("pvp: descargando temporadas")
+    doc = client.doc("/pvp")
+    blob = json_blob(doc, "pvd")
+    now = now_ts()
+
+    seasons = []
+    for season in blob.get("s") or []:
+        status = span_status(int(season.get("b") or 0), int(season.get("e") or 0), now)
+        if status not in ("active", "upcoming"):
+            continue
+        seasons.append({
+            "id": season.get("id"),
+            "name": season.get("name") or "",
+            "begin": int(season.get("b") or 0),
+            "end": int(season.get("e") or 0),
+            "rp": season.get("rp") or 0,
+            "rewards": bool(season.get("tre")),
+            "status": status,
+        })
+
+    tri = []
+    for season in blob.get("t") or []:
+        status = span_status(int(season.get("b") or 0), int(season.get("e") or 0), now)
+        if status not in ("active", "upcoming"):
+            continue
+        tri.append({
+            "n": season.get("n"),
+            "name": season.get("name") or "",
+            "begin": int(season.get("b") or 0),
+            "end": int(season.get("e") or 0),
+            "parties": season.get("parties") or [],
+            "status": status,
+        })
+
+    seasons.sort(key=lambda s: (s["status"] != "active", s["begin"]))
+    return {
+        "generatedAt": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "gameDataVersion": game_data_version(doc),
+        "seasons": seasons,
+        "triArena": tri,
+    }
+
+
+def scrape_top(client: Client) -> dict[str, Any]:
+    log("toP: descargando temporadas")
+    doc = client.doc("/top")
+    now = now_ts()
+    seasons = []
+    for a in doc.xpath('//a[contains(@class,"tps")]'):
+        match = re.search(r"/top/(\d+)", a.get("href") or "")
+        if not match:
+            continue
+        begin = int(a.get("data-b") or 0)
+        end = int(a.get("data-e") or 0)
+        status = span_status(begin, end, now)
+        if status not in ("active", "upcoming"):
+            continue
+        seasons.append({
+            "id": int(match.group(1)),
+            "name": a.get("data-t") or "",
+            "begin": begin,
+            "end": end,
+            "status": status,
+        })
+    seasons.sort(key=lambda s: (s["status"] != "active", s["begin"]))
+    return {
+        "generatedAt": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "gameDataVersion": game_data_version(doc),
+        "seasons": seasons,
+    }
+
+
+def scrape_shops(client: Client) -> dict[str, Any]:
+    log("tiendas: descargando catálogo")
+    doc = client.doc("/shops")
+    blob = json_blob(doc, "shops")
+    now = now_ts()
+    shops = []
+    for shop in blob.get("shops") or []:
+        begin = int(shop.get("b") or 0)
+        end = int(shop.get("e") or 0)
+        status = span_status(begin, end, now)
+        if status not in ("active", "upcoming"):
+            continue
+        currency = []
+        for entry in shop.get("cur") or []:
+            if isinstance(entry, list) and len(entry) > 1:
+                currency.append(entry[1])
+        shops.append({
+            "id": shop.get("id"),
+            "name": shop.get("name") or "",
+            "kind": shop.get("k") or "",
+            "currency": currency,
+            "items": int(shop.get("n") or 0),
+            "begin": begin,
+            "end": end,
+            "status": status,
+        })
+    shops.sort(key=lambda s: (s["status"] != "active", s["end"] or 0))
+    return {
+        "generatedAt": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "gameDataVersion": game_data_version(doc),
+        "shops": shops,
+    }
+
+
 TIERLIST_URL = "https://dblegends.app/data/tierlist.json"
 
 
@@ -1005,7 +1122,7 @@ def main() -> None:
     ap.add_argument("--refresh-equipment", action="store_true", help="ignora la caché de detalles de equipamiento")
     ap.add_argument("--refresh-characters", action="store_true", help="ignora la caché de fichas de personajes")
     ap.add_argument("--no-images", action="store_true", help="no descargar iconos")
-    ap.add_argument("--only", choices=["characters", "events", "banners", "equipment", "meta", "missions"], help="raspar sólo una sección")
+    ap.add_argument("--only", choices=["characters", "events", "banners", "equipment", "meta", "missions", "pvp", "top", "shops"], help="raspar sólo una sección")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -1046,6 +1163,18 @@ def main() -> None:
         data = scrape_missions(client)
         (out / "missions.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         log(f"misiones: {len(data['missions'])} guardadas")
+    if args.only in (None, "pvp"):
+        data = scrape_pvp(client)
+        (out / "pvp.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        log(f"pvp: {len(data['seasons'])} temporadas y {len(data['triArena'])} de Tri-Arena")
+    if args.only in (None, "top"):
+        data = scrape_top(client)
+        (out / "top.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        log(f"toP: {len(data['seasons'])} temporadas")
+    if args.only in (None, "shops"):
+        data = scrape_shops(client)
+        (out / "shops.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        log(f"tiendas: {len(data['shops'])} activas/próximas")
     if args.only in (None, "banners"):
         data = scrape_banners(client, skip_details=args.skip_details)
         (out / "banners.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

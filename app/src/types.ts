@@ -156,6 +156,9 @@ export interface AppData {
   equipment: EquipmentData
   meta: MetaData
   missions: MissionsData
+  pvp: PvpData
+  top: TopData
+  shops: ShopsData
 }
 
 export interface MetaUnit {
@@ -208,6 +211,63 @@ export interface MissionsData {
   generatedAt: string
   gameDataVersion: string
   missions: MissionGroup[]
+}
+
+export interface PvpSeason {
+  id: number
+  name: string
+  begin: number
+  end: number
+  rp: number
+  rewards: boolean
+  status: string
+}
+
+export interface TriArenaSeason {
+  n: number
+  name: string
+  begin: number
+  end: number
+  parties: string[][]
+  status: string
+}
+
+export interface PvpData {
+  generatedAt: string
+  gameDataVersion: string
+  seasons: PvpSeason[]
+  triArena: TriArenaSeason[]
+}
+
+export interface TopSeason {
+  id: number
+  name: string
+  begin: number
+  end: number
+  status: string
+}
+
+export interface TopData {
+  generatedAt: string
+  gameDataVersion: string
+  seasons: TopSeason[]
+}
+
+export interface Shop {
+  id: string
+  name: string
+  kind: string
+  currency: string[]
+  items: number
+  begin: number
+  end: number
+  status: string
+}
+
+export interface ShopsData {
+  generatedAt: string
+  gameDataVersion: string
+  shops: Shop[]
 }
 
 export interface EquipmentSlot {

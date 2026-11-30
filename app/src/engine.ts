@@ -8,12 +8,16 @@ import type {
   GameEvent,
   MetaData,
   MetaUnit,
+  MissionGroup,
   OwnedEquipment,
   OwnedUnit,
+  PvpData,
   Rarity,
   RequirementAtom,
   SavedParty,
-  TagInfo
+  Shop,
+  TagInfo,
+  TopData
 } from './types'
 import { formatCountdown } from './data'
 
@@ -1504,6 +1508,254 @@ export function metaCoverage(
 
   gaps.sort((a, b) => (meta.tiers[a.card]?.rank ?? 999) - (meta.tiers[b.card]?.rank ?? 999))
   return { total: entries.length, owned, byTier, gaps }
+}
+
+const HOUR_MS = 3600_000
+const DAY_MS = 24 * HOUR_MS
+
+function urgencyFor(ms: number | null): 'alta' | 'media' | 'baja' {
+  if (ms === null) return 'baja'
+  if (ms <= DAY_MS) return 'alta'
+  if (ms <= 3 * DAY_MS) return 'media'
+  return 'baja'
+}
+
+export interface TodayItem {
+  key: string
+  kind: 'event' | 'mission' | 'pvp' | 'top' | 'banner'
+  title: string
+  detail: string
+  urgency: 'alta' | 'media' | 'baja'
+  endsIn: number | null
+}
+
+function cleanTopName(name: string): string {
+  const trimmed = name.replace(/^torneo de poder\s*/i, '').replace(/#\d+/g, '').trim()
+  return trimmed ? trimmed.replace(/\s+/g, ' ') : name
+}
+
+export function planToday(
+  events: EventPlan[],
+  missions: MissionGroup[],
+  banners: Banner[],
+  pvp?: PvpData,
+  top?: TopData,
+  now = Date.now()
+): TodayItem[] {
+  const items: TodayItem[] = []
+
+  for (const plan of events) {
+    if (plan.event.status !== 'active' || plan.hoursLeft === null || plan.hoursLeft <= 0) continue
+    const ms = plan.hoursLeft * HOUR_MS
+    if (ms > 7 * DAY_MS) continue
+    items.push({
+      key: `event-${plan.event.id}`,
+      kind: 'event',
+      title: plan.event.name,
+      detail: `${eventCountdown(plan)}${plan.rewards.length ? ` · ${plan.rewards.slice(0, 2).join(', ')}` : ''}`,
+      urgency: urgencyFor(ms),
+      endsIn: ms
+    })
+  }
+
+  for (const mission of missions) {
+    if (mission.status !== 'active' || !mission.end) continue
+    const ms = mission.end * 1000 - now
+    if (ms > 7 * DAY_MS) continue
+    const crystals = mission.facts?.['Chrono Crystals']
+    items.push({
+      key: `mission-${mission.id}`,
+      kind: 'mission',
+      title: mission.name,
+      detail: `${mission.facts?.['Missions'] ?? mission.count} misiones${crystals ? ` · ${crystals} cristales` : ''}`,
+      urgency: urgencyFor(ms),
+      endsIn: ms
+    })
+  }
+
+  for (const season of pvp?.seasons ?? []) {
+    if (season.status !== 'active') continue
+    const ms = season.end * 1000 - now
+    items.push({
+      key: `pvp-${season.id}`,
+      kind: 'pvp',
+      title: `PvP: ${season.name}`,
+      detail: `Termina en ${formatCountdown(ms)}${season.rp ? ` · RP ×${season.rp}` : ''}`,
+      urgency: urgencyFor(ms),
+      endsIn: ms
+    })
+  }
+
+  for (const season of top?.seasons ?? []) {
+    const ms = season.status === 'upcoming' ? season.begin * 1000 - now : season.end * 1000 - now
+    if (season.status === 'upcoming' && ms > 7 * DAY_MS) continue
+    items.push({
+      key: `top-${season.id}`,
+      kind: 'top',
+      title: `ToP: ${cleanTopName(season.name)}`,
+      detail:
+        season.status === 'upcoming' ? `Empieza en ${formatCountdown(ms)}` : `Termina en ${formatCountdown(ms)}`,
+      urgency: urgencyFor(ms),
+      endsIn: ms
+    })
+  }
+
+  for (const banner of banners) {
+    if (banner.status !== 'active' || !banner.end) continue
+    const ms = banner.end * 1000 - now
+    if (ms > 3 * DAY_MS) continue
+    items.push({
+      key: `banner-${banner.id}`,
+      kind: 'banner',
+      title: banner.name,
+      detail: `Invocación termina en ${formatCountdown(ms)}`,
+      urgency: urgencyFor(ms),
+      endsIn: ms
+    })
+  }
+
+  const weight = { alta: 0, media: 1, baja: 2 } as const
+  return items.sort(
+    (a, b) => weight[a.urgency] - weight[b.urgency] || (a.endsIn ?? Infinity) - (b.endsIn ?? Infinity)
+  )
+}
+
+export interface ResetItem {
+  key: string
+  kind: TodayItem['kind']
+  title: string
+  when: number
+}
+
+export function resetAgenda(
+  events: EventPlan[],
+  missions: MissionGroup[],
+  banners: Banner[],
+  pvp?: PvpData,
+  top?: TopData,
+  now = Date.now()
+): { today: ResetItem[]; week: ResetItem[] } {
+  const all: ResetItem[] = []
+  for (const plan of events) {
+    if (plan.event.status === 'active' && plan.event.end) {
+      all.push({ key: `event-${plan.event.id}`, kind: 'event', title: plan.event.name, when: plan.event.end * 1000 })
+    }
+  }
+  for (const mission of missions) {
+    if (mission.status === 'active' && mission.end) {
+      all.push({ key: `mission-${mission.id}`, kind: 'mission', title: mission.name, when: mission.end * 1000 })
+    }
+  }
+  for (const banner of banners) {
+    if (banner.status === 'active' && banner.end) {
+      all.push({ key: `banner-${banner.id}`, kind: 'banner', title: banner.name, when: banner.end * 1000 })
+    }
+  }
+  for (const season of pvp?.seasons ?? []) {
+    if (season.status === 'active' && season.end) {
+      all.push({ key: `pvp-${season.id}`, kind: 'pvp', title: `PvP: ${season.name}`, when: season.end * 1000 })
+    }
+  }
+  for (const season of top?.seasons ?? []) {
+    if (season.status === 'active' && season.end) {
+      all.push({ key: `top-${season.id}`, kind: 'top', title: `ToP: ${cleanTopName(season.name)}`, when: season.end * 1000 })
+    }
+  }
+
+  const upcoming = all.filter((item) => item.when > now).sort((a, b) => a.when - b.when)
+  return {
+    today: upcoming.filter((item) => item.when - now <= DAY_MS),
+    week: upcoming.filter((item) => item.when - now > DAY_MS && item.when - now <= 7 * DAY_MS)
+  }
+}
+
+export interface StageValue {
+  eventId: number
+  eventName: string
+  stageName: string
+  stamina: number
+  value: number
+  perEnergy: number
+}
+
+const DROP_VALUES: [RegExp, number][] = [
+  [/cristal|chrono/i, 6],
+  [/z power|multi-z/i, 5],
+  [/alma|soul/i, 3],
+  [/equip/i, 2.5],
+  [/medalla|medal/i, 2],
+  [/energy|energía/i, 1.5],
+  [/ticket|skip/i, 1],
+  [/zeni/i, 0.5]
+]
+
+function dropValue(name: string): number {
+  for (const [re, value] of DROP_VALUES) if (re.test(name)) return value
+  return 1
+}
+
+function stageValue(plan: EventPlan): StageValue | null {
+  let best: StageValue | null = null
+  for (const stage of plan.event.detail?.stages ?? []) {
+    const stamina = Number(stage.meta.stamina ?? 0)
+    if (!stamina) continue
+    const value = stage.drops.reduce((sum, drop) => sum + dropValue(drop.name), 0)
+    if (value <= 0) continue
+    const perEnergy = value / stamina
+    if (!best || perEnergy > best.perEnergy) {
+      best = {
+        eventId: plan.event.id,
+        eventName: plan.event.name,
+        stageName: `${stage.n}. ${stage.name}`,
+        stamina,
+        value,
+        perEnergy
+      }
+    }
+  }
+  return best
+}
+
+export function bestEnergyStages(events: EventPlan[], limit = 8): StageValue[] {
+  return events
+    .filter((plan) => plan.event.status === 'active')
+    .map(stageValue)
+    .filter((value): value is StageValue => Boolean(value))
+    .sort((a, b) => b.perEnergy - a.perEnergy)
+    .slice(0, limit)
+}
+
+export function bestStageForEvent(plan: EventPlan): StageValue | null {
+  return stageValue(plan)
+}
+
+export interface ShopPlan {
+  shop: Shop
+  priority: 'alta' | 'media' | 'baja'
+  reason: string
+}
+
+export function shopPriorities(shops: Shop[]): ShopPlan[] {
+  const score = (shop: Shop): number => {
+    if (/z power|multi-z|cristal/i.test(shop.name)) return 3
+    if (/equip/i.test(shop.name)) return 2
+    if (/alma|soul/i.test(shop.name)) return 1.5
+    return 1
+  }
+  return shops
+    .filter((shop) => shop.status === 'active')
+    .map((shop) => {
+      const value = score(shop)
+      const priority: ShopPlan['priority'] = value >= 2.5 ? 'alta' : value >= 1.5 ? 'media' : 'baja'
+      const reason =
+        value >= 2.5
+          ? 'Prioriza Z Power/cristales'
+          : value >= 1.5
+            ? 'Útil para almas o equipamiento'
+            : 'Compra solo si te sobra'
+      return { shop, priority, reason }
+    })
+    .sort((a, b) => score(b.shop) - score(a.shop))
 }
 
 export interface Tip {

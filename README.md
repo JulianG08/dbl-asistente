@@ -21,6 +21,8 @@ Todo corre en tu navegador (PWA instalable); tu caja no se sube a ningún sitio.
 - **Invocaciones**: veredicto *TIRAR / CONSIDERAR / AHORRA* según las unidades destacadas que ya tienes.
 - **Guías**: recomendaciones generadas (equipo estrella, acto urgente, siguiente mejora de tu caja).
 - **Tu plan**: acciones concretas (qué subir a 14★, qué Zenkai despertar, qué unidad buscar en banners).
+- **Hoy**: planificador diario ordenado por urgencia (actos, misiones, PvP, ToP, invocaciones), resets de
+  hoy/semana, **mejor etapa por energía** y prioridades de tienda.
 - **Tu cuenta vs. el meta**: cuántas unidades **tier Z y S** tienes y cuáles te faltan con su banner.
 - **Avisos**: actos que cierran en las próximas 48 h (“Se te escapa”).
 - **Misiones**: catálogo de grupos de misiones activos con sus recompensas (Z Power, cristales…) y **tu progreso

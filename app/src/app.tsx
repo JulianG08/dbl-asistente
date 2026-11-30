@@ -3,10 +3,14 @@ import type { AppData } from './types'
 import { loadData, formatDate } from './data'
 import {
   analyzeSavedParties,
+  bestEnergyStages,
   buildTips,
   planBanners,
   planEvents,
-  recommendTeams
+  planToday,
+  recommendTeams,
+  resetAgenda,
+  shopPriorities
 } from './engine'
 import {
   boxStats,
@@ -25,11 +29,13 @@ import { TeamsView } from './components/TeamsView'
 import { EventsView } from './components/EventsView'
 import { BannersView } from './components/BannersView'
 import { MissionsView } from './components/MissionsView'
+import { TodayView } from './components/TodayView'
 
-type Tab = 'inicio' | 'caja' | 'equipos' | 'actos' | 'invocaciones' | 'misiones'
+type Tab = 'inicio' | 'hoy' | 'caja' | 'equipos' | 'actos' | 'invocaciones' | 'misiones'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inicio', label: 'Inicio' },
+  { id: 'hoy', label: 'Hoy' },
   { id: 'caja', label: 'Mi caja' },
   { id: 'equipos', label: 'Equipos' },
   { id: 'actos', label: 'Actos' },
@@ -110,6 +116,20 @@ export function App() {
         : [],
     [data, teams, eventPlans, bannerPlans, parties, state.box]
   )
+  const todayItems = useMemo(
+    () =>
+      data ? planToday(eventPlans, data.missions.missions, data.banners.banners, data.pvp, data.top) : [],
+    [data, eventPlans]
+  )
+  const resets = useMemo(
+    () =>
+      data
+        ? resetAgenda(eventPlans, data.missions.missions, data.banners.banners, data.pvp, data.top)
+        : { today: [], week: [] },
+    [data, eventPlans]
+  )
+  const energyStages = useMemo(() => (data ? bestEnergyStages(eventPlans) : []), [data, eventPlans])
+  const shopPlans = useMemo(() => (data ? shopPriorities(data.shops.shops) : []), [data])
   const stats = boxStats(state)
 
   function openImport() {
@@ -226,6 +246,14 @@ export function App() {
             tips={tips}
             onImport={openImport}
             onGo={setTab}
+          />
+        ) : tab === 'hoy' ? (
+          <TodayView
+            items={todayItems}
+            resets={resets}
+            stages={energyStages}
+            shops={shopPlans}
+            onGo={(next) => setTab(next)}
           />
         ) : tab === 'caja' ? (
           <BoxView
